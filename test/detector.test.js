@@ -32,6 +32,20 @@ test('检测：身份证（不误吞手机号）', () => {
   assert.ok(!items.some((i) => i.type === 'phone' && i.value.includes('199001')));
 });
 
+test('去重：身份证与信用代码同区间时保留 idCard 类型', () => {
+  // 合成号码：身份证校验位与统一社会信用代码校验位均合法，两条规则同时命中同一区间
+  const id = '510101199001011397';
+  assert.strictEqual(isValidIdCard(id), true);
+  assert.strictEqual(isValidUscc(id), true);
+  const text = `公民身份号码${id}，回族`;
+  assert.deepStrictEqual(detect(text).items.filter((i) => i.value === id).map((i) => i.type), ['idCard']);
+  // 仅关闭身份证检测时，信用代码规则仍正常工作
+  assert.deepStrictEqual(
+    detect(text, { toggles: { idCard: false } }).items.filter((i) => i.value === id).map((i) => i.type),
+    ['uscc']
+  );
+});
+
 test('检测：银行卡', () => {
   const { items } = detect(SAMPLE);
   assert.ok(items.some((i) => i.type === 'bank' && i.value === BANK1));

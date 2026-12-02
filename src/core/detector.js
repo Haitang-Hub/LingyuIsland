@@ -237,7 +237,10 @@ function dedupe(items) {
       // 完全包含关系：保留覆盖范围更大的一方（遮大必遮小），不再按类型优先级裁剪。
       // 否则「汉东省渡溪县湖田镇湖滨居委会裴庄46号」会被已命中的机构
       // 「…湖滨居委会」整段吃掉，地址尾「裴庄46号」漏遮。
-      if (it.start <= last.start && it.end >= last.end) {
+      // 等长区间不算包含，仍按类型优先级取舍：身份证号可能同时通过信用代码校验，
+      // 若让后到的 uscc 覆盖 idCard，标签会错显为「信用代码」。
+      if (it.start <= last.start && it.end >= last.end
+        && (it.end - it.start) > (last.end - last.start)) {
         out[out.length - 1] = it;
         continue;
       }
