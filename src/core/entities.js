@@ -99,6 +99,12 @@ function orgLevelOf(value) {
 }
 const HAN_RE = /^[\u4e00-\u9fa5]+$/;
 const NAME_RE = /^[\u4e00-\u9fa5]{2,8}(?:·[\u4e00-\u9fa5]{2,8})?$/;
+// 民族名称是法定登记项，与姓名相邻出现（「女，汉族，1980年…出生」）时会被人口学
+// 锚点当成姓名候选。民族是封闭集合、绝不可能指称某个自然人，按结构直接拒绝。
+const ETHNIC_NAME_RE = /^(?:汉|回|满|藏|蒙古|维吾尔|苗|彝|壮|布依|朝鲜|侗|瑶|白|土家|哈尼|哈萨克|傣|黎|傈僳|佤|畲|高山|拉祜|水|东乡|纳西|景颇|柯尔克孜|土|达斡尔|仫佬|羌|布朗|撒拉|毛南|仡佬|锡伯|阿昌|普米|塔吉克|怒|乌孜别克|俄罗斯|鄂温克|德昂|保安|裕固|京|塔塔尔|独龙|鄂伦春|赫哲|门巴|珞巴|基诺)族$/;
+// 文书里「证据一」「一件」「一答」这类编号/量词残片不是姓名；「…等」是列举收尾词。
+// 都是封闭语法类，不涉及任何姓名清单。
+const NON_NAME_PATTERN_RE = /^证据[一二三四五六七八九十百\d]+$|^[一二三四五六七八九十\d](?:件|答|项|条|款|点|人|方)$|等$/;
 const NAME_BAD_CHAR_RE = /[的了吗呢吧啊呀嘛了着过不没]/;
 const NAME_ROLE_TAIL_RE = /[人员者师长犯告象方罪]$/;
 const ADMIN_TAIL_RE = /(?:省|自治区|自治州|地区|市|区|县|旗|盟|镇|乡|街道|苏木|村|社区)$/;
@@ -155,6 +161,17 @@ const NON_PERSON_NOUNS = new Set([
   // 序数/时间副词：属于封闭的语法副词类，不能指称某个人
   // （「被告人最后陈述」曾被确认为姓名「最后」）。
   '最后', '首先', '其次', '再次', '起初', '最初', '之后', '之前', '以后', '以前',
+  // 问句应答词与笔录常用陈述语：在「申请人：清楚。」「均答：明白。」这类
+  // 字段式问答里，冒号锚点后的应答词会被误确认为姓名并全篇传播。属封闭的
+  // 应答/陈述词类，不能指称某个自然人。
+  '清楚', '明白', '属实', '无异议', '有异议', '是的', '不是', '没有', '知道了',
+  '听清楚', '听清', '详见', '略记', '承认', '认可',
+  // 笔录连接词/结构残片：角色词贪婪吞入的「与被」「及被」「一答」「书面」等。
+  '与被', '及被', '与申请', '一答', '书面', '一致', '关系', '借给', '借款', '承诺',
+  '事务所等', '员等', '是什么',
+  // 表格标题/说明性名词与常见动词：「当事人信息」「所填信息」里的「信息」
+  // 会被误当姓名种子；「向被告催讨」里的「催讨」是谓语动词，同样不能指人。
+  '信息', '催讨', '催促', '催要', '催告',
 ]);
 function isNonPersonNoun(value) {
   return NON_PERSON_NOUNS.has(String(value || ''));
@@ -200,6 +217,8 @@ function validName(value) {
     && !NAME_ROLE_TAIL_RE.test(s)
     && !ADMIN_TAIL_RE.test(s)
     && !ORG_TAIL_RE.test(s)
+    && !ETHNIC_NAME_RE.test(s)
+    && !NON_NAME_PATTERN_RE.test(s)
     // 单字虚词不能收尾：三字以上的姓名不会以介词/连词/副词结尾。
     // 「受援人因涉嫌犯盗窃罪」的「受援人因」（角色词+介词）曾被子句锚点确认。
     && !(s.length >= 3 && NAME_TAIL_PARTICLE_RE.test(s))
@@ -216,6 +235,8 @@ function isSafeNameForCache(value) {
   return validName(s)
     && !isNonPersonNoun(s)
     && !isFieldPhrase(s)
+    && !ETHNIC_NAME_RE.test(s)
+    && !NON_NAME_PATTERN_RE.test(s)
     && !PHRASE_VERB_BAD_RE.test(s)
     && !PHRASE_TAIL_BAD_RE.test(s);
 }
@@ -840,8 +861,7 @@ function resumeHeaderName(blocks, known) {
     const m = RESUME_HEADER_SPLIT_RE.exec(cur);
     if (!m) continue;
     const name = m[1];
-    if (!validName(name) || isNonPersonNoun(name) || isFieldPhrase(name)
-      || PHRASE_VERB_BAD_RE.test(name) || PHRASE_TAIL_BAD_RE.test(name)) continue;
+    if (!isSafeNameForCache(name)) continue;
     const rest = cur.slice(name.length).trim();
     const next = i + 1 < blocks.length ? blocks[i + 1].trim() : '';
     if (!RESUME_DEMOGRAPHIC_RE.test(rest) && !RESUME_DEMOGRAPHIC_RE.test(next)) continue;
@@ -852,6 +872,9 @@ function resumeHeaderName(blocks, known) {
 /* ---------------- 地址：居民身份证格式（行政区划链 + 落点要素） ---------------- */
 
 const ADDRESS_GUIDE_RE = /(?:户籍所在地及住址|户籍所在地|经常居住地|户籍地址|户籍地|住所地|居住地|暂住地|现住址|通讯地址|联系地址|家庭住址|详细地址|办公地址|家庭地址|注册地|所在地|住址|地址|籍贯|原籍|祖籍|出生地|户籍|现住|暂住|居住|家住|住于|住在|位于|坐落于|住|案发地点|案发地|发案地|现场位于|前往|途经|到达|抵达)\s*[:：]?\s*/g;
+// 以「地」收尾的地址引导词（机构回溯时的完整左边界）。仅用于机构检测：
+// 引导词本身绝不能成为机构字号的一部分，否则会吞进「所地」这类残片。
+const ADDRESS_GUIDE_TAIL_RE = /(?:住所|户籍所在地|户籍|经常居住|居住|现住|暂住|所在|联系|通讯|家庭|详细|办公|注册|出生|案发|发案)地$/;
 
 // 行政区划链：按 省 → 市 → 县/区 → 乡镇/街道 → 村/社区 顺序逐级可选解析。
 // 名称段须为 1~8 位纯汉字且不含行政区划后缀字与泛指代词，
@@ -1036,6 +1059,13 @@ function isOrgLeftBreak(text, ch, start, brandEnd, suffixEnd) {
   // 右侧能解析出行政区划链才断开（防「住房和城乡建…」这类字号误断）。
   if ((ch === '住' || ch === '址')
     && scanAdminChain(text.slice(start, suffixEnd)).level) return true;
+  // 「住所地安徽省临安市肖陇区文峰办事处时大庄141号2户」的「住所地」是完整引导词：
+  // 若只在「住」处断开，机构会吞下「所地安徽省…办事处」，与真正地址部分重叠且
+  // 优先级更高，导致地址尾段「时大庄141号2户」完全漏遮。整词断开后机构与地址
+  // 同起点，重叠消解按「遮大必遮小」保留完整地址。
+  if (ch === '地'
+    && ADDRESS_GUIDE_TAIL_RE.test(text.slice(Math.max(0, start - 12), start))
+    && scanAdminChain(text.slice(start, suffixEnd)).level) return true;
   if (ch === '经') {
     // 「经××局/经汉东…」是介词；「经纬/经济/经开区」是字号或地名缩写，不能断。
     if (/^开[发区]|^纬|^济|^贸|^技/.test(rightBrand)) return false;
@@ -1101,6 +1131,11 @@ function detectOrgs(text) {
         }
         break;
       }
+      // 「调解中心驻东林区法院」的「驻」是派驻关系动词：前一个完整机构后缀后
+      // 紧跟「驻」时，断点应落在「驻」之前（保留「驻东林区法院」整体），否则
+      // 法院会被吞进前一机构字号、整段超长后两个机构一起漏遮。
+      // 「中国农业银行临江市支行」的后缀后不是「驻」，不受影响。
+      if (ch === '驻' && suffixEndingAt(text, start - 1)) { start--; break; }
       // 「系」可作系动词，但「系统」是常见字号组成部分；经/和需语境判断。
       if (!/[\u4e00-\u9fa5]/.test(ch) || isOrgLeftBreak(text, ch, start, brandEnd, m.index + suffix.length)) break;
       if (suffix === '公司' && suffixEndingAt(text, start)) { adjacentToOrg = true; break; }
@@ -1315,7 +1350,7 @@ function confirmCoordinatedNames(blocks, known) {
           let m;
           while ((m = re.exec(block)) !== null) {
             const value = m[1];
-            if (!validName(value) || known.name.has(value)) continue;
+            if (!isSafeNameForCache(value) || known.name.has(value)) continue;
             known.name.add(value);
             changed = true;
           }
@@ -1339,7 +1374,10 @@ function collectEntities(input, options = {}) {
 
   for (const block of blocks) {
     const local = detectLocalNames(block);
-    for (const it of local.items) known.name.add(it.value);
+    // 入表统一闸：检测出的候选必须先过缓存守卫才进入实体表。此前 local.items
+    // 被无条件写入，导致「清楚/明白/汉族/借款」这类误判种子进入实体表，再经
+    // addLiteralHits 在全案卷逐字传播，把普通词批量遮成姓名。
+    for (const it of local.items) if (isSafeNameForCache(it.value)) known.name.add(it.value);
     ambiguous.push(...local.ambiguous);
     weakTitle.push(...local.weakTitle);
     for (const hit of detectAddresses(block)) known.address.add(hit.value);
@@ -1351,9 +1389,7 @@ function collectEntities(input, options = {}) {
     // 表格相邻块：标签后是姓名才收；动作词（宣布/记录）与泛称（证言/经理）
     // 不是姓名，避免「审判长 / 宣布」被误收。
     const tableValue = blocks[i].trim();
-    if (isPersonTableLabel(blocks[i - 1]) && validName(tableValue)
-      && !isNonPersonNoun(tableValue) && !isFieldPhrase(tableValue)
-      && !PHRASE_VERB_BAD_RE.test(tableValue)) known.name.add(tableValue);
+    if (isPersonTableLabel(blocks[i - 1]) && isSafeNameForCache(tableValue)) known.name.add(tableValue);
   }
 
   // 简历版式锚点：姓名行 + 人口学证据行（性别/出生年）。
@@ -1394,7 +1430,7 @@ function collectEntities(input, options = {}) {
       const b = stats.get(unique[1]);
       if (a.next.size === b.next.size && unique[0].length === unique[1].length) continue;
     }
-    known.name.add(unique[0]);
+    if (isSafeNameForCache(unique[0])) known.name.add(unique[0]);
   }
 
   // 精确头衔锚点后的两字候选（weakTitle）：单处证据不足，须全文件复现 ≥3 次、
@@ -1412,7 +1448,7 @@ function collectEntities(input, options = {}) {
       && (name.startsWith(c.value) || c.value.startsWith(name)))) continue;
     weakEligible.add(c.value);
   }
-  for (const value of weakEligible) known.name.add(value);
+  for (const value of weakEligible) if (isSafeNameForCache(value)) known.name.add(value);
 
   return known;
 }

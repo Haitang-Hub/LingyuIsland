@@ -420,6 +420,50 @@ test('格式边界：案号六角括号〔〕/﹝﹞ 与 15 位老身份证（�
   assert.strictEqual(detect('编号 440882900101123').items.filter((i) => i.type === 'idCard').length, 0);
 });
 
+test('编号：规范性文件文号不按案号屏蔽，检察文书案号仍屏蔽', () => {
+  for (const t of ['涟政发〔2026〕5号', '中办发〔2015〕60号', '法发〔2016〕14号']) {
+    assert.deepStrictEqual(vals(t, 'caseNo'), [], `${t} 属机关发文编号，不应按案号屏蔽`);
+  }
+  for (const t of ['南检刑诉〔2026〕15号', '涟检刑诉〔2026〕25号']) {
+    assert.ok(vals(t, 'caseNo').some((v) => v.includes('〔2026〕')),
+      `${t} 属检察文书案号，应保持屏蔽`);
+  }
+});
+
+test('地址：住所地引导词不被机构吞入，门牌尾段不再漏遮', () => {
+  const t = '住所地安徽省临安市肖陇区文峰办事处时大庄141号2户';
+  assert.deepStrictEqual(vals(t, 'address'),
+    ['安徽省临安市肖陇区文峰办事处时大庄141号2户']);
+  assert.deepStrictEqual(vals(t, 'org'), [], '完整地址不得被机构规则截断遮住');
+});
+
+test('机构：派驻关系不被前一机构吞入（调解中心驻东林区法院）', () => {
+  const t = '我是调解中心驻东林区法院调解员张楚岚';
+  assert.deepStrictEqual(vals(t, 'org'), ['驻东林区法院']);
+  assert.deepStrictEqual(vals('驻马店市中级人民法院受理', 'org'),
+    ['驻马店市中级人民法院'], '以「驻」开头的真实地名不得被误截断');
+});
+
+test('姓名：表格说明词与谓语动词不得误报（信息/催讨）', () => {
+  for (const t of ['当事人信息', '送达地址（所填信息除书面特别声明更改外）', '原告多次向被告催讨']) {
+    assert.deepStrictEqual(vals(t, 'name'), [], `${t} 不应检出姓名`);
+  }
+  assert.ok(vals('姓名：广亮', 'name').includes('广亮'), '真实姓名仍须命中');
+});
+
+test('姓名：问答/人口学误判不得入实体表并全篇传播', () => {
+  const blocks = [
+    '申请人：清楚。', '申请人：明白。', '女，汉族，1980年7月30日出生',
+    '证明原告借给被告借款事实。', '申请人：一件。', '当事人承诺：已充分了解',
+    '申请人与被申请人是什么关系？', '原告：张三，男，1980年7月30日出生',
+  ];
+  const known = collectEntities(blocks);
+  for (const bad of ['清楚', '明白', '汉族', '借给', '借款', '一件', '承诺', '与被', '是什么', '关系']) {
+    assert.ok(!known.name.has(bad), `${bad} 不得进入姓名实体表`);
+  }
+  assert.ok(known.name.has('张三'), '真实姓名须进入实体表');
+});
+
 test('地址：引导动词不被吞进地址值（案发地点位于X）', () => {
   const value = (t) => detect(t).items.filter((i) => i.type === 'address').map((i) => i.value);
   assert.deepStrictEqual(value('案发地点位于渡溪县湖田镇湖畔花园里小区地下车库。'),

@@ -2,7 +2,7 @@
 
 桌面文件隐私遮盖与还原工具。把文件拖到屏幕顶部的「灵动岛」上，自动识别敏感信息并生成结果副本；文本、Office 文件的遮盖可无损还原，PDF 与图片为不可逆遮盖。
 
-当前版本：**v1.15.0**。文档中的姓名、号码、地址与机构均为虚构示例。
+当前版本：**v1.15.5**。文档中的姓名、号码、地址与机构均为虚构示例。
 
 - 安装包（国内，推荐）：[CNB Releases](https://cnb.cool/haitang.hub/LingyuIsland/-/releases)
 - 安装包（备用）：[GitHub Releases](https://github.com/Haitang-Hub/LingyuIsland/releases/latest)
